@@ -54,9 +54,8 @@ if [ "\$1" = "configure" ]; then
     curl -X POST http://127.0.0.1:8182/shutdown 2>/dev/null || true
     sleep 1
     
-    # Intento 2: Force kill fallbacks
+    # Intento 2: Force kill fallbacks (solo exact match para no matarse a si mismo)
     killall autobasix-bridge 2>/dev/null || true
-    pkill -f autobasix-bridge 2>/dev/null || true
     
     echo "¡Actualización completada! Autobasix Bridge ya está instalado en tu menú de aplicaciones."
 fi
@@ -75,9 +74,8 @@ if [ "\$1" = "remove" ] || [ "\$1" = "deconfigure" ]; then
     curl -X POST http://127.0.0.1:8182/shutdown 2>/dev/null || true
     sleep 1
     
-    # Force kill fallbacks para liberar el puerto 8182 garantizado
+    # Force kill fallbacks
     killall autobasix-bridge 2>/dev/null || true
-    pkill -f autobasix-bridge 2>/dev/null || true
 fi
 exit 0
 EOT

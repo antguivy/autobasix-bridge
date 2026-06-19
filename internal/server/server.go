@@ -86,10 +86,46 @@ func (s *Server) Start() error {
 	}))
 
 	c := cors.New(cors.Options{
-		AllowedOrigins: []string{
-			"http://localhost:3000",
-			"https://app.autobasix.com",
-			"https://autobasix.com",
+		AllowOriginFunc: func(origin string) bool {
+			// 1. Permitir dominios de producción Autobasix
+			if origin == "https://autobasix.com" || origin == "https://app.autobasix.com" || origin == "https://pos.autobasix.com" {
+				return true
+			}
+			// 1b. Permitir cualquier subdominio dinámico en producción (ej: tenant.autobasix.com)
+			if len(origin) > 18 && origin[len(origin)-14:] == ".autobasix.com" {
+				return true
+			}
+
+			// 2. Permitir desarrollo local genérico (localhost y dominios .local)
+			if origin == "http://localhost:3000" || origin == "http://127.0.0.1:3000" {
+				return true
+			}
+			if len(origin) > 14 && origin[len(origin)-6:] == ".local" { // ej: http://autobasix.local
+				return true
+			}
+			if len(origin) > 19 && origin[len(origin)-11:] == ".local:3000" { // ej: http://autobasix.local:3000
+				return true
+			}
+
+			// 3. Permitir peticiones desde la red local (LAN) para iPads/Tablets
+			// Esto es vital para que un iPad corriendo el front de un servidor dev en la red local
+			// pueda imprimir hacia la IP local del bridge.
+			// Ejemplos permitidos: http://192.168.1.100:3000, http://10.0.0.5:3000
+			if len(origin) > 7 && origin[:7] == "http://" {
+				ipPart := origin[7:] // remove http://
+				if len(ipPart) > 8 && ipPart[:8] == "192.168." {
+					return true
+				}
+				if len(ipPart) > 3 && ipPart[:3] == "10." {
+					return true
+				}
+				// Permitir rango 172.16.x.x - 172.31.x.x (simplificado)
+				if len(ipPart) > 4 && ipPart[:4] == "172." {
+					return true
+				}
+			}
+
+			return false
 		},
 		AllowedMethods:   []string{"GET", "POST", "OPTIONS"},
 		AllowedHeaders:   []string{"Content-Type", "Authorization", "X-Requested-With"},

@@ -64,6 +64,25 @@ exit 0
 EOT
 chmod 755 build/$PKG_NAME/DEBIAN/postinst
 
+# Create prerm script to kill process on uninstallation
+cat <<EOT > build/$PKG_NAME/DEBIAN/prerm
+#!/bin/sh
+set -e
+if [ "\$1" = "remove" ] || [ "\$1" = "deconfigure" ]; then
+    echo "Deteniendo Autobasix Bridge antes de desinstalar..."
+    
+    # Graceful shutdown
+    curl -X POST http://127.0.0.1:8182/shutdown 2>/dev/null || true
+    sleep 1
+    
+    # Force kill fallbacks para liberar el puerto 8182 garantizado
+    killall autobasix-bridge 2>/dev/null || true
+    pkill -f autobasix-bridge 2>/dev/null || true
+fi
+exit 0
+EOT
+chmod 755 build/$PKG_NAME/DEBIAN/prerm
+
 # Create Application Menu entry (.desktop)
 cat <<EOT > build/$PKG_NAME/usr/share/applications/autobasix-bridge.desktop
 [Desktop Entry]

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
+	"strings"
 
 	"github.com/autobasix/autobasix-bridge/internal/printer"
 	"github.com/rs/cors"
@@ -85,14 +87,38 @@ func (s *Server) Start() error {
 		json.NewEncoder(w).Encode(map[string]string{"status": "printed"})
 	}))
 
+	// Endpoint secreto local para apagar gracefulmente la instancia vieja.
+	// Útil para los instaladores de Windows (.exe) y Linux (.deb)
+	mux.HandleFunc("/shutdown", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		// SOLO permitir shutdown desde la misma máquina por seguridad
+		if !strings.HasPrefix(r.RemoteAddr, "127.0.0.1:") && !strings.HasPrefix(r.RemoteAddr, "[::1]:") {
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
+
+		w.WriteHeader(http.StatusOK)
+		json.NewEncoder(w).Encode(map[string]string{"status": "shutting down"})
+
+		log.Println("Recibida señal de shutdown, cerrando...")
+
+		// Forzar salida asincrona para que alcance a devolver el HTTP 200 al instalador
+		go func() {
+			os.Exit(0)
+		}()
+	})
+
 	c := cors.New(cors.Options{
 		AllowOriginFunc: func(origin string) bool {
 			// 1. Permitir dominios de producción Autobasix
 			if origin == "https://autobasix.com" || origin == "https://app.autobasix.com" || origin == "https://pos.autobasix.com" {
 				return true
 			}
-			// 1b. Permitir cualquier subdominio dinámico en producción (ej: tenant.autobasix.com)
-			if len(origin) > 18 && origin[len(origin)-14:] == ".autobasix.com" {
+			// 1b. Permitir cualquier subdominio dinámico en producción (ej: https://tenant.autobasix.com)
+			if strings.HasSuffix(origin, ".autobasix.com") {
 				return true
 			}
 
@@ -100,10 +126,13 @@ func (s *Server) Start() error {
 			if origin == "http://localhost:3000" || origin == "http://127.0.0.1:3000" {
 				return true
 			}
-			if len(origin) > 14 && origin[len(origin)-6:] == ".local" { // ej: http://autobasix.local
+
+			// 2b. Permitir subdominios locales para multi-tenancy (ej: http://app.localhost:3000)
+			if strings.HasSuffix(origin, ".localhost:3000") || strings.HasSuffix(origin, ".localhost") {
 				return true
 			}
-			if len(origin) > 19 && origin[len(origin)-11:] == ".local:3000" { // ej: http://autobasix.local:3000
+
+			if strings.HasSuffix(origin, ".local") || strings.HasSuffix(origin, ".local:3000") {
 				return true
 			}
 

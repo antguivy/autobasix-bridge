@@ -1,11 +1,28 @@
-# Binaries for programs and plugins
+# Binaries
 *.exe
 *.exe~
 *.dll
 *.so
 *.dylib
-autobasix-bridge
+/autobasix-bridge
+/autobasix-bridge-*
+/bridge
+
+# Go workspace
+vendor/
+go.work
+go.work.sum
 
 # OS specific files
 .DS_Store
+.AppleDouble
+.LSOverride
 Thumbs.db
+ehthumbs.db
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+build/

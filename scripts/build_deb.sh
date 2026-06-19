@@ -15,10 +15,21 @@ GOOS=linux GOARCH=amd64 go build -o autobasix-bridge ./cmd/bridge
 mkdir -p build/$PKG_NAME/DEBIAN
 mkdir -p build/$PKG_NAME/usr/bin
 mkdir -p build/$PKG_NAME/etc/xdg/autostart
+mkdir -p build/$PKG_NAME/usr/share/applications
+mkdir -p build/$PKG_NAME/usr/share/icons/hicolor/512x512/apps
 
 # Copy binary
 cp autobasix-bridge build/$PKG_NAME/usr/bin/
 chmod 755 build/$PKG_NAME/usr/bin/autobasix-bridge
+
+# Copy Icon
+ICON_SRC="/home/anthony/projects/autobasix/frontend/public/icon-512x512.png"
+if [ -f "$ICON_SRC" ]; then
+    cp "$ICON_SRC" build/$PKG_NAME/usr/share/icons/hicolor/512x512/apps/autobasix-bridge.png
+    chmod 644 build/$PKG_NAME/usr/share/icons/hicolor/512x512/apps/autobasix-bridge.png
+else
+    echo "Warning: Icon file not found at $ICON_SRC"
+fi
 
 # Create control file
 cat <<EOT > build/$PKG_NAME/DEBIAN/control
@@ -39,23 +50,34 @@ set -e
 if [ "\$1" = "configure" ]; then
     echo "Deteniendo versiones anteriores de Autobasix Bridge en memoria..."
     
-    # Intento 1: Graceful shutdown via HTTP (Funciona universalmente sin depender de 'killall')
+    # Intento 1: Graceful shutdown via HTTP
     curl -X POST http://127.0.0.1:8182/shutdown 2>/dev/null || true
-    
-    # Pausa breve para permitir la liberación del puerto
     sleep 1
     
-    # Intento 2: Force kill fallbacks (por si acaso el puerto cambió o el bridge está colgado)
+    # Intento 2: Force kill fallbacks
     killall autobasix-bridge 2>/dev/null || true
     pkill -f autobasix-bridge 2>/dev/null || true
     
-    echo "¡Actualización completada! Puedes iniciarlo desde el menú de aplicaciones."
+    echo "¡Actualización completada! Autobasix Bridge ya está instalado en tu menú de aplicaciones."
 fi
 exit 0
 EOT
 chmod 755 build/$PKG_NAME/DEBIAN/postinst
 
-# Create system-wide autostart desktop file
+# Create Application Menu entry (.desktop)
+cat <<EOT > build/$PKG_NAME/usr/share/applications/autobasix-bridge.desktop
+[Desktop Entry]
+Type=Application
+Name=Autobasix Bridge
+Comment=Bridge local para impresion de Autobasix POS
+Exec=/usr/bin/autobasix-bridge
+Icon=autobasix-bridge
+Terminal=false
+Categories=Utility;System;
+EOT
+chmod 644 build/$PKG_NAME/usr/share/applications/autobasix-bridge.desktop
+
+# Create system-wide autostart desktop file (so it runs on boot automatically)
 cat <<EOT > build/$PKG_NAME/etc/xdg/autostart/autobasix-bridge.desktop
 [Desktop Entry]
 Type=Application
@@ -65,8 +87,8 @@ NoDisplay=false
 X-GNOME-Autostart-enabled=true
 Name=Autobasix Bridge
 Comment=Bridge local para impresion de Autobasix
+Icon=autobasix-bridge
 EOT
-
 chmod 644 build/$PKG_NAME/etc/xdg/autostart/autobasix-bridge.desktop
 
 # Build the .deb

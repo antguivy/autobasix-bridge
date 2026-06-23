@@ -14,14 +14,14 @@ type OSPrinter struct{}
 
 func (o *OSPrinter) Print(target string, data []byte) error {
 	args := []string{"-o", "raw"}
-	
+
 	if target != "" && target != "default" {
 		args = append(args, "-d", target)
 	}
 
 	cmd := exec.Command("lp", args...)
 	cmd.Stdin = bytes.NewReader(data)
-	
+
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("lp print failed: %w, output: %s", err, string(out))
@@ -47,6 +47,6 @@ func getOSPrinters() ([]string, error) {
 			}
 		}
 	}
-	
+
 	return printers, nil
 }

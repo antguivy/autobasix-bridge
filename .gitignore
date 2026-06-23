@@ -26,3 +26,8 @@ ehthumbs.db
 *.swp
 *.swo
 build/
+
+# Installers and newly named binaries
+*.deb
+/autobasix-print
+/autobasix-print-*

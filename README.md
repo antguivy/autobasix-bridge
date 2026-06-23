@@ -1,4 +1,4 @@
-# Autobasix Print Bridge
+# Autobasix Print
 
 Agente local hiperligero para la impresión silenciosa y automática en el ecosistema POS de Autobasix.
 
@@ -28,6 +28,68 @@ Gracias a Go, generamos binarios nativos para cualquier entorno de hardware come
 | **Linux** | `arm64` | Raspberry Pi 4/5 (64-bit), NUCs ARM. |
 | **Linux** | `arm` | Raspberry Pi 3 o TV Boxes modificadas (32-bit). |
 | **macOS** | `amd64` / `arm64` | Macs Intel y Apple Silicon (M1/M2/M3). |
+
+---
+
+## 📦 Instalación y Autoinicio (Para Producción)
+
+El agente está diseñado para instalarse **con un solo doble clic** (Zero-Config), ideal para clientes finales:
+1. El usuario descarga el ejecutable (`.exe` en Windows o binario en Linux/Mac).
+2. Al ejecutarlo por primera vez (doble clic), el agente hace dos cosas automáticamente:
+   * **Se copia a sí mismo** a una carpeta segura del usuario (`~/.autobasix/`).
+   * **Configura el Autoinicio** (Registry en Windows, `.desktop` en Linux, LaunchAgent en macOS) para que se levante en segundo plano cada vez que el equipo se encienda o reinicie.
+3. El servidor HTTP queda corriendo instantáneamente. El usuario no tiene que hacer nada más.
+
+### ¿Cómo instalar en Linux (Ubuntu/Debian)?
+Para Linux, la experiencia State of the Art (SOTA) es usar un paquete `.deb`. Entregamos un instalador nativo:
+1. El usuario descarga `autobasix-print_1.0.0_amd64.deb`.
+2. Le da doble clic y se abre el Centro de Software (o lo instala con `sudo dpkg -i autobasix-print_1.0.0_amd64.deb`).
+3. El agente se instala en el sistema y configura su propio autoinicio nativo para todos los usuarios.
+
+### ¿Cómo actualizar o desinstalar?
+* **Actualizar (Windows/Mac):** Simplemente descarga la nueva versión y dale doble clic. Se sobreescribirá la instalación antigua automáticamente. En **Linux**, simplemente instala el nuevo `.deb`.
+* **Desinstalar:** 
+  * En **Windows/Mac**, corre el ejecutable desde tu terminal pasándole el argumento: `./autobasix-print -uninstall`.
+  * En **Linux**, desinstálalo como cualquier otra app: `sudo apt remove autobasix-print`.
+
+---
+
+## 💻 Compilación y Pruebas en Local (Para Desarrolladores)
+
+Si necesitas hacer cambios en el código y probarlos en tu máquina local (por ejemplo, en Linux), no es necesario subirlo a GitHub para compilarlo. Puedes compilar y correr localmente así:
+
+### Requisitos
+* Tener instalado [Go (Golang)](https://go.dev/doc/install) (versión 1.20 o superior).
+* Dependencias de compilación para Linux (si compilas con interfaz gráfica en el futuro): `sudo apt install gcc libgtk-3-dev libappindicator3-dev`
+
+### Pasos para compilar en Linux/Mac
+
+1. Clona el repositorio e ingresa a la carpeta:
+   ```bash
+   git clone <url-de-tu-repo>
+   cd autobasix-print
+   ```
+2. Descarga las dependencias:
+   ```bash
+   go mod tidy
+   ```
+3. Compila el binario. Usamos el flag `-dev` al ejecutarlo para que **NO** sobreescriba tu instalación de producción ni configure el autoinicio mientras desarrollas:
+   ```bash
+   go build -o autobasix-print ./cmd/bridge
+   ./autobasix-print -dev
+   ```
+
+### Generar Instalador .deb (Linux)
+Para empaquetar la aplicación para tus clientes de Ubuntu/Debian:
+```bash
+./scripts/build_deb.sh
+```
+Esto creará un archivo `autobasix-print_1.0.0_amd64.deb` listo para distribuir.
+
+*Nota: Para compilar para Windows desde tu Linux, puedes cruzar la compilación:*
+```bash
+GOOS=windows GOARCH=amd64 go build -ldflags="-H windowsgui" -o autobasix-print-windows.exe ./cmd/bridge
+```
 
 ---
 
@@ -64,7 +126,7 @@ Sí, este repositorio en GitHub **debe y puede mantenerse PRIVADO** sin problema
 Para solucionar esto de manera profesional ("Marca Blanca"), tienes 2 opciones SOTA:
 
 ### Opción 1: El enfoque manual y limpio (Recomendado para V1)
-1. Cuando GitHub Actions genere la Release, entras a tu GitHub, descargas el archivo `autobasix-bridge-windows-amd64.exe`.
+1. Cuando GitHub Actions genere la Release, entras a tu GitHub, descargas el archivo `autobasix-print-windows-amd64.exe`.
 2. Le cambias el nombre a algo amigable: `Instalador_Impresion_Autobasix.exe`.
 3. Lo subes al Storage de tu Supabase (Buckets) y lo pones público.
 4. En tu PWA (Next.js), el botón de descarga apunta a tu URL de Supabase. 

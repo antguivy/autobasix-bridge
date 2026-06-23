@@ -15,9 +15,9 @@ import (
 // RunTray starts the server. On Unix (without CGO), we just run a blocking server without a GUI tray.
 func RunTray(port string) {
 	srv := server.NewServer(port)
-	
+
 	log.Printf("Running in headless mode (no system tray on Unix by default)")
-	
+
 	go func() {
 		if err := srv.Start(); err != nil {
 			log.Fatalf("Server failed: %v", err)
@@ -29,6 +29,6 @@ func RunTray(port string) {
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit
 
-	log.Println("Shutting down Autobasix Print Bridge...")
+	log.Println("Shutting down Autobasix Print...")
 	os.Exit(0)
 }

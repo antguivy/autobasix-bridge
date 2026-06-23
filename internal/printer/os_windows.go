@@ -12,7 +12,7 @@ type OSPrinter struct{}
 
 func (o *OSPrinter) Print(target string, data []byte) error {
 	var printerName string
-	
+
 	if target == "" || target == "default" {
 		name, err := printer.Default()
 		if err != nil {

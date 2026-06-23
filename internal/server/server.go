@@ -46,7 +46,7 @@ func (s *Server) Start() error {
 		json.NewEncoder(w).Encode(map[string]interface{}{
 			"status":  "ok",
 			"version": "1.0.0",
-			"app":     "Autobasix Print Bridge",
+			"app":     "Autobasix Print",
 		})
 	})
 
@@ -164,6 +164,6 @@ func (s *Server) Start() error {
 
 	handler := c.Handler(mux)
 
-	log.Printf("Starting Autobasix Print Bridge on :%s", s.port)
+	log.Printf("Starting Autobasix Print on :%s", s.port)
 	return http.ListenAndServe(fmt.Sprintf(":%s", s.port), handler)
 }

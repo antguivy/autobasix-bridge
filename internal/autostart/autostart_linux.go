@@ -46,3 +46,11 @@ func removeOS() error {
 	}
 	return nil
 }
+
+func cleanupLegacyOS() {
+	homeDir, err := os.UserHomeDir()
+	if err == nil {
+		legacyDesktopFile := filepath.Join(homeDir, ".config", "autostart", "autobasix-bridge.desktop")
+		os.Remove(legacyDesktopFile)
+	}
+}

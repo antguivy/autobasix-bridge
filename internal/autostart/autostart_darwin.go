@@ -54,3 +54,11 @@ func removeOS() error {
 	}
 	return nil
 }
+
+func cleanupLegacyOS() {
+	homeDir, err := os.UserHomeDir()
+	if err == nil {
+		legacyPlistFile := filepath.Join(homeDir, "Library", "LaunchAgents", "com.autobasix.bridge.plist")
+		os.Remove(legacyPlistFile)
+	}
+}

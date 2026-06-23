@@ -39,6 +39,8 @@ Section: utils
 Priority: optional
 Architecture: $ARCH
 Maintainer: Autobasix <soporte@autobasix.com>
+Conflicts: autobasix-bridge
+Replaces: autobasix-bridge
 Description: Autobasix Print
  Agente local hiperligero para la impresion silenciosa y automatica en el ecosistema POS de Autobasix.
 EOT
@@ -55,7 +57,7 @@ if [ "\$1" = "configure" ]; then
     sleep 1
     
     # Intento 2: Force kill fallbacks (solo exact match para no matarse a si mismo)
-    killall autobasix-print 2>/dev/null || true
+    killall autobasix-print autobasix-bridge 2>/dev/null || true
     
     echo "¡Actualización completada! Autobasix Print ya está instalado en tu menú de aplicaciones."
 fi
@@ -75,7 +77,7 @@ if [ "\$1" = "remove" ] || [ "\$1" = "deconfigure" ]; then
     sleep 1
     
     # Force kill fallbacks
-    killall autobasix-print 2>/dev/null || true
+    killall autobasix-print autobasix-bridge 2>/dev/null || true
 fi
 exit 0
 EOT

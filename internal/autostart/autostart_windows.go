@@ -31,3 +31,12 @@ func removeOS() error {
 
 	return key.DeleteValue("AutobasixPrint")
 }
+
+func cleanupLegacyOS() {
+	key, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Run`, registry.ALL_ACCESS)
+	if err == nil {
+		defer key.Close()
+		key.DeleteValue("AutobasixBridge")
+		key.DeleteValue("Autobasix-Bridge") // En caso de que se haya usado este formato antes
+	}
+}

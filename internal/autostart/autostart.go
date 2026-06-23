@@ -8,6 +8,21 @@ import (
 	"strings"
 )
 
+// CleanupLegacy removes remnants of the old "autobasix-bridge" installations.
+func CleanupLegacy() {
+	homeDir, err := os.UserHomeDir()
+	if err == nil {
+		legacyPath := filepath.Join(homeDir, ".autobasix", "autobasix-bridge")
+		if isWindows() {
+			legacyPath += ".exe"
+		}
+		os.Remove(legacyPath)
+	}
+
+	// Limpieza específica del OS (ej. Registro de Windows o .desktop de Linux)
+	cleanupLegacyOS()
+}
+
 // Setup creates the installation directory, copies the executable there if it's not already there,
 // and sets up the OS-specific autostart mechanism.
 func Setup() error {

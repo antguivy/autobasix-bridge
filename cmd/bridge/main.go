@@ -29,6 +29,9 @@ func main() {
 
 	log.Printf("Initializing Autobasix Print...")
 
+	// Limpiar archivos y configuraciones de autoinicio de la versión antigua "autobasix-bridge"
+	autostart.CleanupLegacy()
+
 	// Intento proactivo de apagar cualquier instancia zombie o previa en el mismo puerto
 	// Esto garantiza la filosofía "Single Instance" en Windows/Mac/Linux
 	// sin importar cómo el usuario haya dado doble click o instalado la app.

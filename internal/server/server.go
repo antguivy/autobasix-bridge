@@ -45,7 +45,7 @@ func (s *Server) Start() error {
 		}
 		json.NewEncoder(w).Encode(map[string]interface{}{
 			"status":  "ok",
-			"version": "1.1.2",
+			"version": "1.1.3",
 			"app":     "Autobasix Print",
 		})
 	})
@@ -122,17 +122,21 @@ func (s *Server) Start() error {
 				return true
 			}
 
-			// 2. Permitir desarrollo local genérico (localhost y dominios .local)
-			if origin == "http://localhost:3000" || origin == "http://127.0.0.1:3000" {
+			// 2. Permitir desarrollo local genérico (localhost y 127.0.0.1 en cualquier puerto: 3000, 3001, etc.)
+			if origin == "http://localhost" || origin == "http://127.0.0.1" ||
+				strings.HasPrefix(origin, "http://localhost:") ||
+				strings.HasPrefix(origin, "http://127.0.0.1:") ||
+				strings.HasPrefix(origin, "https://localhost:") ||
+				strings.HasPrefix(origin, "https://127.0.0.1:") {
 				return true
 			}
 
-			// 2b. Permitir subdominios locales para multi-tenancy (ej: http://app.localhost:3000)
-			if strings.HasSuffix(origin, ".localhost:3000") || strings.HasSuffix(origin, ".localhost") {
+			// 2b. Permitir subdominios locales para multi-tenancy (ej: http://app.localhost:3001)
+			if strings.Contains(origin, ".localhost:") || strings.HasSuffix(origin, ".localhost") {
 				return true
 			}
 
-			if strings.HasSuffix(origin, ".local") || strings.HasSuffix(origin, ".local:3000") {
+			if strings.Contains(origin, ".local:") || strings.HasSuffix(origin, ".local") {
 				return true
 			}
 

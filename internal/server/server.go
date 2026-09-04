@@ -45,7 +45,7 @@ func (s *Server) Start() error {
 		}
 		json.NewEncoder(w).Encode(map[string]interface{}{
 			"status":  "ok",
-			"version": "1.0.0",
+			"version": "1.1.2",
 			"app":     "Autobasix Print",
 		})
 	})

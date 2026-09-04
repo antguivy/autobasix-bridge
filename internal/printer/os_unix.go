@@ -13,10 +13,17 @@ import (
 type OSPrinter struct{}
 
 func (o *OSPrinter) Print(target string, data []byte) error {
-	args := []string{"-o", "raw"}
+	destination := target
+	if destination == "" || destination == "default" {
+		printers, _ := getOSPrinters()
+		if len(printers) > 0 {
+			destination = printers[0]
+		}
+	}
 
-	if target != "" && target != "default" {
-		args = append(args, "-d", target)
+	args := []string{"-o", "raw"}
+	if destination != "" && destination != "default" {
+		args = append(args, "-d", destination)
 	}
 
 	cmd := exec.Command("lp", args...)
@@ -24,6 +31,19 @@ func (o *OSPrinter) Print(target string, data []byte) error {
 
 	out, err := cmd.CombinedOutput()
 	if err != nil {
+		// Fallback si la orden directa de lp falló por falta de default destination
+		if strings.Contains(string(out), "No default destination") {
+			printers, _ := getOSPrinters()
+			if len(printers) > 0 {
+				fallbackCmd := exec.Command("lp", "-o", "raw", "-d", printers[0])
+				fallbackCmd.Stdin = bytes.NewReader(data)
+				fallbackOut, fallbackErr := fallbackCmd.CombinedOutput()
+				if fallbackErr == nil {
+					return nil
+				}
+				return fmt.Errorf("lp print fallback to %s failed: %w, output: %s", printers[0], fallbackErr, string(fallbackOut))
+			}
+		}
 		return fmt.Errorf("lp print failed: %w, output: %s", err, string(out))
 	}
 

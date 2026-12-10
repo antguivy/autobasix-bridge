@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-VERSION=${1:-"1.0.0"}
+VERSION=${1:-"2.0.0"}
 ARCH="amd64"
 PKG_NAME="autobasix-print_${VERSION}_${ARCH}"
 
@@ -9,9 +9,10 @@ echo "Building .deb package: $PKG_NAME"
 
 # Build the binary first
 echo "Compiling Go binary..."
-GOOS=linux GOARCH=amd64 go build -o autobasix-print ./cmd/bridge
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags "-s -w -X github.com/autobasix/autobasix-bridge/internal/version.Version=${VERSION}" -o autobasix-print ./cmd/bridge
 
-# Create package structure
+# Create clean package structure
+rm -rf "build/$PKG_NAME"
 mkdir -p build/$PKG_NAME/DEBIAN
 mkdir -p build/$PKG_NAME/usr/bin
 mkdir -p build/$PKG_NAME/etc/xdg/autostart

@@ -9,10 +9,12 @@ Este micro-ejecutable rompe las limitaciones de seguridad de los navegadores web
 * **Cero Dependencias (No Java)**: Ejecutable binario nativo. Clic y listo.
 * **Interfaz Oculta (Windows)**: Corre en la bandeja del sistema (System Tray) sin estorbar al cajero.
 * **Modo Headless (Linux/Mac)**: Corre como proceso de fondo para servidores.
-* **Soporte Universal**:
-  * `usb`: Cola "Raw" de Win32 API o `lp` crudo en UNIX. Evita la impresión de caracteres basura.
-  * `network`: Sockets TCP (Puerto `9100`) para ticketeras Wi-Fi / Ethernet.
-* **Seguridad Nivel Enterprise**: Middleware estricto de Anti-CSRF (`application/json` enforced) y validación de CORS.
+* **Soporte Universal (`raw` y `pdf`)**:
+  * `usb` / `default` (`raw`): Cola "Raw" de Win32 API o `lp -o raw` en UNIX. Evita la impresión de caracteres basura.
+  * `usb` / `default` (`pdf`): Renderizado in-process con `go-pdfium` (WebAssembly, `CGO_ENABLED=0`) + GDI en Windows, o CUPS `lp` en Linux/macOS con soporte de copias, tamaño de papel (`A4`, `LETTER`, `LEGAL`, `A5`) y orientación.
+  * `network` (`raw`): Sockets TCP (Puerto `9100`, timeout de conexión/escritura) para ticketeras Wi-Fi / Ethernet.
+* **Concurrencia Segura**: Serialización de trabajos por impresora destino (`lockForTarget`) y límite de payload de `25 MiB`.
+* **Seguridad Nivel Enterprise**: Middleware estricto de Anti-CSRF (`application/json` enforced), validación estricta de CORS (`https://*.autobasix.com`, `.localhost`, `.local`, RFC1918 LAN) y soporte de **Private Network Access (PNA)** para Chromium.
 
 ---
 
@@ -42,8 +44,8 @@ El agente está diseñado para instalarse **con un solo doble clic** (Zero-Confi
 
 ### ¿Cómo instalar en Linux (Ubuntu/Debian)?
 Para Linux, la experiencia State of the Art (SOTA) es usar un paquete `.deb`. Entregamos un instalador nativo:
-1. El usuario descarga `autobasix-print_1.0.0_amd64.deb`.
-2. Le da doble clic y se abre el Centro de Software (o lo instala con `sudo dpkg -i autobasix-print_1.0.0_amd64.deb`).
+1. El usuario descarga `autobasix-print_2.0.0_amd64.deb`.
+2. Le da doble clic y se abre el Centro de Software (o lo instala con `sudo dpkg -i autobasix-print_2.0.0_amd64.deb`).
 3. El agente se instala en el sistema y configura su propio autoinicio nativo para todos los usuarios.
 
 ### ¿Cómo actualizar o desinstalar?
@@ -59,8 +61,8 @@ Para Linux, la experiencia State of the Art (SOTA) es usar un paquete `.deb`. En
 Si necesitas hacer cambios en el código y probarlos en tu máquina local (por ejemplo, en Linux), no es necesario subirlo a GitHub para compilarlo. Puedes compilar y correr localmente así:
 
 ### Requisitos
-* Tener instalado [Go (Golang)](https://go.dev/doc/install) (versión 1.20 o superior).
-* Dependencias de compilación para Linux (si compilas con interfaz gráfica en el futuro): `sudo apt install gcc libgtk-3-dev libappindicator3-dev`
+* Tener instalado [Go (Golang)](https://go.dev/doc/install) (versión 1.26 o superior).
+* No requiere CGO (`CGO_ENABLED=0`), incluso para compilar el motor PDF en Windows (usa `go-pdfium` sobre `wazero` WebAssembly).
 
 ### Pasos para compilar en Linux/Mac
 
@@ -73,7 +75,11 @@ Si necesitas hacer cambios en el código y probarlos en tu máquina local (por e
    ```bash
    go mod tidy
    ```
-3. Compila el binario. Usamos el flag `-dev` al ejecutarlo para que **NO** sobreescriba tu instalación de producción ni configure el autoinicio mientras desarrollas:
+3. Ejecuta las pruebas unitarias:
+   ```bash
+   go test -race ./...
+   ```
+4. Compila el binario. Usamos el flag `-dev` al ejecutarlo para que **NO** sobreescriba tu instalación de producción ni configure el autoinicio mientras desarrollas:
    ```bash
    go build -o autobasix-print ./cmd/bridge
    ./autobasix-print -dev
@@ -82,13 +88,13 @@ Si necesitas hacer cambios en el código y probarlos en tu máquina local (por e
 ### Generar Instalador .deb (Linux)
 Para empaquetar la aplicación para tus clientes de Ubuntu/Debian:
 ```bash
-./scripts/build_deb.sh
+./scripts/build_deb.sh 2.0.0
 ```
-Esto creará un archivo `autobasix-print_1.0.0_amd64.deb` listo para distribuir.
+Esto creará un archivo `autobasix-print_2.0.0_amd64.deb` listo para distribuir.
 
 *Nota: Para compilar para Windows desde tu Linux, puedes cruzar la compilación:*
 ```bash
-GOOS=windows GOARCH=amd64 go build -ldflags="-H windowsgui" -o autobasix-print-windows.exe ./cmd/bridge
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags="-s -w -H windowsgui -X github.com/autobasix/autobasix-bridge/internal/version.Version=2.0.0" -o autobasix-print-windows.exe ./cmd/bridge
 ```
 
 ---
@@ -142,24 +148,77 @@ Si no quieres descargar y subir archivos manualmente, puedes crear un endpoint e
 Al ejecutar el agente, este levanta un servidor HTTP ultraligero en el puerto `8182`.
 
 ### `GET /status`
-Devuelve el estado de conexión para que tu frontend Next.js encienda el botón en color verde.
+Devuelve el estado de conexión, versión y capacidades para que el frontend Next.js habilite funciones según la versión del agente.
 ```json
-{"status": "ok", "version": "1.0.0"}
+{
+  "status": "ok",
+  "version": "2.0.0",
+  "app": "Autobasix Print",
+  "capabilities": {
+    "formats": ["raw", "pdf"],
+    "transports": ["usb", "network", "default"],
+    "os": "windows",
+    "arch": "amd64"
+  }
+}
 ```
 
+### `GET /capabilities`
+Devuelve únicamente `version` y `capabilities` soportadas por esta instancia.
+
 ### `GET /printers`
-Devuelve un array de strings con el nombre exacto de las impresoras registradas en el Panel de Control de Windows.
+Devuelve la lista de nombres (`printers`) y el detalle con bandera `is_default` (`details`).
 ```json
-{"printers": ["POS-D Basic 200", "Microsoft Print to PDF"]}
+{
+  "printers": ["POS-D Basic 200", "Microsoft Print to PDF"],
+  "details": [
+    {"name": "POS-D Basic 200", "is_default": true},
+    {"name": "Microsoft Print to PDF", "is_default": false}
+  ]
+}
 ```
 
 ### `POST /print`
-Ruta maestra para ejecutar impresiones.
+Ruta maestra para ejecutar impresiones (`raw` o `pdf`, payload máximo `25 MiB`). Soporta `job_id` opcional para idempotencia (*exactly-once* ante reintentos).
 ```json
 {
+  "job_id": "comanda:ticket-123",
   "type": "usb",
   "target": "POS-D Basic 200",
-  "data": "aG9sYSBtdW5kbw==" // Bytes ESC/POS codificados en Base64
+  "format": "raw",
+  "data": "aG9sYSBtdW5kbw==",
+  "options": {
+    "copies": 1,
+    "paper_size": "A4",
+    "orientation": "portrait",
+    "job_name": "Autobasix Document"
+  }
 }
 ```
-*(Para mandar a imprimir desde la caja a la cocina, la web mandaría `type: "network"` y `target: "192.168.1.50:9100"` y el agente de la caja se encargará del ruteo local).*
+*(Para impresoras Ethernet/Wi-Fi en cocina se usa `type: "network"` y `target: "192.168.1.50:9100"` con `format: "raw"`. El formato `"pdf"` requiere `type: "usb"` o `"default"`).*
+
+### `GET /jobs` y `POST /jobs/{id}/retry`
+Lista los últimos 200 trabajos persistidos (`printed`, `failed`, `in_flight`) y permite reintentar trabajos fallidos desde el frontend o soporte.
+
+### `POST /printers/probe`
+Verifica la conectividad TCP `9100` (con consulta opcional ESC/POS `DLE EOT 1`) o el estado en el spooler del sistema operativo.
+
+### `GET /diagnostics`
+Expone versión, OS/arquitectura, uptime, estado de impresoras, resumen de trabajos, estado del Cloud Relay y las últimas 50 líneas de log en memoria (además de logs rotados en `~/.autobasix/logs/`).
+
+### Cloud Relay 24/7 (`/v1/cloud/*` y `-api-url` / `-pair-code`)
+Permite vincular el agente directamente a `autobasix-api` mediante un código de emparejamiento de Estación (6 dígitos) para escuchar eventos SSE `print:job` en segundo plano e imprimir comandas sin depender de tener un navegador abierto:
+* `GET /v1/cloud/status` — Estado de conexión del relay (nunca expone el JWT).
+* `POST /v1/cloud/pair` — Vincula con `{"api_url": "...", "pairing_code": "A7B9K2"}`.
+* `POST /v1/cloud/unpair` — Desvincula y limpia credenciales locales.
+* En servidores Linux headless puedes vincular por CLI: `./autobasix-print -api-url https://api.autobasix.com -pair-code A7B9K2`.
+* Todos los endpoints están versionados bajo `/v1/` (`/v1/print`, `/v1/printers`, `/v1/jobs`, `/v1/diagnostics`, `/v1/cloud/*`, `/v1/devices`, `/v1/update/*`) manteniendo los alias raíz por retrocompatibilidad.
+
+### Dispositivos y Auto-Actualización (`/v1/devices`, `/v1/update/*`)
+* `GET /v1/devices`: Inventario unificado de hardware conectado (impresoras del SO + adaptadores extensibles para balanzas/lectores/visores en `internal/devices`).
+* `GET /v1/update/check` y `POST /v1/update/apply`: Verifica releases en GitHub (`checksums.txt` SHA256 y firma Ed25519 opcional), espera cola vacía (`in_flight == 0`) y realiza reemplazo atómico con rollback `.bak`.
+* Scripts de empaquetado adicionales: [autobasix-print.iss](scripts/autobasix-print.iss) (Inno Setup Windows) y [build_macos.sh](scripts/build_macos.sh) (bundle `.app`/`.pkg`).
+
+### Seguridad LAN opcional (`-local-only` / `-require-token`)
+* Por defecto escucha en `0.0.0.0:8182`. Puedes restringir a loopback con `-local-only`.
+* Puedes exigir token en peticiones LAN con `-require-token` (o `require_token_on_lan: true` en `~/.autobasix/config.json`). Consulta el token localmente con `./autobasix-print -show-token` o `GET /auth/token` desde `127.0.0.1`.

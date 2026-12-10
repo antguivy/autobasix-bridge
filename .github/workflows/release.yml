@@ -6,8 +6,30 @@ on:
       - 'v*'
 
 jobs:
+  test:
+    name: Test and Vet
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+
+      - name: Run Unit Tests
+        run: go test -race ./...
+
+      - name: Vet Linux and Windows Targets
+        run: |
+          go vet ./...
+          GOOS=windows GOARCH=amd64 go vet ./...
+          GOOS=windows GOARCH=386 go vet ./...
+
   build:
     name: Build and Release
+    needs: test
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -16,30 +38,38 @@ jobs:
           - os: windows
             arch: amd64
             ext: .exe
+            ldflags: "-H windowsgui"
           - os: windows
             arch: 386
             ext: .exe
+            ldflags: "-H windowsgui"
           - os: windows
             arch: arm64
             ext: .exe
+            ldflags: "-H windowsgui"
           # Linux
           - os: linux
             arch: amd64
             ext: ""
+            ldflags: ""
           - os: linux
             arch: arm64
             ext: ""
+            ldflags: ""
           - os: linux
             arch: arm
             ext: ""
+            ldflags: ""
           # macOS (Darwin)
           - os: darwin
             arch: amd64
             ext: ""
+            ldflags: ""
           - os: darwin
             arch: arm64
             ext: ""
-    
+            ldflags: ""
+
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -47,17 +77,89 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.22'
+          go-version: '1.26'
 
       - name: Build
         run: |
-          GOOS=${{ matrix.os }} GOARCH=${{ matrix.arch }} go build -o autobasix-bridge-${{ matrix.os }}-${{ matrix.arch }}${{ matrix.ext }} ./cmd/bridge
+          VERSION="${GITHUB_REF_NAME#v}"
+          LDFLAGS="-s -w -X github.com/autobasix/autobasix-bridge/internal/version.Version=${VERSION} ${{ matrix.ldflags }}"
+          if [ -n "${UPDATE_PUBKEY}" ]; then
+            LDFLAGS="${LDFLAGS} -X github.com/autobasix/autobasix-bridge/internal/version.UpdatePublicKeyHex=${UPDATE_PUBKEY}"
+          fi
+          GOOS=${{ matrix.os }} GOARCH=${{ matrix.arch }} go build -ldflags "${LDFLAGS}" -o autobasix-bridge-${{ matrix.os }}-${{ matrix.arch }}${{ matrix.ext }} ./cmd/bridge
         env:
           CGO_ENABLED: 0
+          UPDATE_PUBKEY: ${{ vars.UPDATE_ED25519_PUBLIC_KEY }}
 
-      - name: Release
-        uses: softprops/action-gh-release@v1
+      - name: Build Debian Package (linux/amd64)
+        if: matrix.os == 'linux' && matrix.arch == 'amd64'
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          ./scripts/build_deb.sh "${VERSION}"
+
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@v4
         with:
-          files: autobasix-bridge-${{ matrix.os }}-${{ matrix.arch }}${{ matrix.ext }}
+          name: dist-${{ matrix.os }}-${{ matrix.arch }}
+          path: |
+            autobasix-bridge-${{ matrix.os }}-${{ matrix.arch }}${{ matrix.ext }}
+            autobasix-print_*.deb
+          if-no-files-found: error
+
+  publish:
+    name: Sign Checksums and Publish Release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download All Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Optional Windows Authenticode Sign
+        if: env.WINDOWS_CERT_PFX_BASE64 != ''
+        env:
+          WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          sudo apt-get update && sudo apt-get install -y osslsigncode
+          echo "${WINDOWS_CERT_PFX_BASE64}" | base64 -d > cert.pfx
+          for f in release-assets/*.exe; do
+            osslsigncode sign -pkcs12 cert.pfx -pass "${WINDOWS_CERT_PASSWORD}" \
+              -n "Autobasix Print" -i "https://autobasix.com" \
+              -t http://timestamp.digicert.com -in "$f" -out "${f}.signed"
+            mv "${f}.signed" "$f"
+          done
+          rm -f cert.pfx
+
+      - name: Generate SHA256 Checksums
+        working-directory: release-assets
+        run: |
+          sha256sum * > ../checksums.txt
+          mv ../checksums.txt ./checksums.txt
+
+      - name: Optional Ed25519 Sign Checksums
+        if: env.RELEASE_SIGNING_PRIVATE_KEY != ''
+        env:
+          RELEASE_SIGNING_PRIVATE_KEY: ${{ secrets.RELEASE_SIGNING_PRIVATE_KEY }}
+        working-directory: release-assets
+        run: |
+          python3 - <<'PY'
+          import os, binascii
+          from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+          seed = binascii.unhexlify(os.environ["RELEASE_SIGNING_PRIVATE_KEY"].strip())
+          key = Ed25519PrivateKey.from_private_bytes(seed[:32])
+          data = open("checksums.txt", "rb").read()
+          sig = key.sign(data)
+          open("checksums.txt.sig", "w").write(binascii.hexlify(sig).decode() + "\n")
+          PY
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

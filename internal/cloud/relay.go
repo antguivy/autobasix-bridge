@@ -483,6 +483,10 @@ func (r *Relay) handlePrintJob(ctx context.Context, cfg config.CloudConfig, rawD
 	}
 
 	if len(tickets) == 0 {
+		claim := r.claimPrintJob(ctx, cfg, order.ID, "")
+		if !claim.Claimed {
+			return
+		}
 		rawBytes := BuildFallbackComandaTicket(order, width, cfg.WorkspaceName)
 		req := printer.PrintRequest{
 			JobID:  "comanda:order:" + order.ID,
@@ -494,8 +498,11 @@ func (r *Relay) handlePrintJob(ctx context.Context, cfg config.CloudConfig, rawD
 				JobName: "Comanda #" + orderDocLabel(order),
 			},
 		}
-		r.dispatchJob(req, defTarget)
-		r.incrementProcessed()
+		ok := r.dispatchJob(req, defTarget)
+		r.confirmPrintJob(ctx, cfg, order.ID, "", claim.ClaimToken, ok)
+		if ok {
+			r.incrementProcessed()
+		}
 		return
 	}
 
@@ -503,6 +510,11 @@ func (r *Relay) handlePrintJob(ctx context.Context, cfg config.CloudConfig, rawD
 
 	for _, ticket := range tickets {
 		if len(ticket.Items) == 0 {
+			continue
+		}
+
+		claim := r.claimPrintJob(ctx, cfg, order.ID, ticket.ID)
+		if !claim.Claimed {
 			continue
 		}
 
@@ -528,7 +540,8 @@ func (r *Relay) handlePrintJob(ctx context.Context, cfg config.CloudConfig, rawD
 				JobName: fmt.Sprintf("Comanda #%d (%s)", ticket.TicketNumber, orderDocLabel(order)),
 			},
 		}
-		r.dispatchJob(req, defTarget)
+		ok := r.dispatchJob(req, defTarget)
+		r.confirmPrintJob(ctx, cfg, order.ID, ticket.ID, claim.ClaimToken, ok)
 	}
 
 	r.incrementProcessed()
@@ -558,15 +571,15 @@ func resolveZonePrinter(zone *RoutingZone, defaultTarget string) (string, string
 	}
 }
 
-func (r *Relay) dispatchJob(req printer.PrintRequest, fallbackTarget string) {
+func (r *Relay) dispatchJob(req printer.PrintRequest, fallbackTarget string) bool {
 	rec, dedup, inFlight := r.jobStore.Begin(req)
 	if dedup || inFlight {
-		return
+		return false
 	}
 	err := r.printFn(req)
 	r.jobStore.Complete(rec.ID, err, req)
 	if err == nil {
-		return
+		return true
 	}
 
 	log.Printf("Cloud Relay print error (job=%s target=%s): %v", rec.ID, req.Target, err)
@@ -580,13 +593,101 @@ func (r *Relay) dispatchJob(req printer.PrintRequest, fallbackTarget string) {
 
 		fbRec, fbDedup, fbInFlight := r.jobStore.Begin(fbReq)
 		if fbDedup || fbInFlight {
-			return
+			return false
 		}
 		fbErr := r.printFn(fbReq)
 		r.jobStore.Complete(fbRec.ID, fbErr, fbReq)
 		if fbErr != nil {
 			log.Printf("Cloud Relay fallback print error (job=%s): %v", fbRec.ID, fbErr)
+			return false
 		}
+		return true
+	}
+	return false
+}
+
+type printClaimResult struct {
+	Claimed        bool   `json:"claimed"`
+	ClaimToken     string `json:"claim_token"`
+	AlreadyPrinted bool   `json:"already_printed"`
+}
+
+func (r *Relay) claimPrintJob(ctx context.Context, cfg config.CloudConfig, orderID, ticketID string) printClaimResult {
+	payload := map[string]any{
+		"job_type":      "COMANDA",
+		"force":         false,
+		"lease_seconds": 20,
+	}
+	if ticketID != "" {
+		payload["ticket_id"] = ticketID
+	}
+	bodyBytes, err := json.Marshal(payload)
+	if err != nil {
+		return printClaimResult{Claimed: true}
+	}
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodPost,
+		cfg.APIURL+"/api/v1/orders/"+url.PathEscape(orderID)+"/print-claim",
+		strings.NewReader(string(bodyBytes)),
+	)
+	if err != nil {
+		return printClaimResult{Claimed: true}
+	}
+	req.Header.Set("Authorization", "Bearer "+cfg.AccessToken)
+	req.Header.Set("X-Workspace-ID", cfg.WorkspaceID)
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := r.apiClient.Do(req)
+	if err != nil {
+		return printClaimResult{Claimed: true}
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		// Compatibilidad con servidores antiguos o mocks sin endpoint print-claim
+		return printClaimResult{Claimed: true}
+	}
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	var res printClaimResult
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return printClaimResult{Claimed: true}
+	}
+	return res
+}
+
+func (r *Relay) confirmPrintJob(ctx context.Context, cfg config.CloudConfig, orderID, ticketID, claimToken string, success bool) {
+	if claimToken == "" {
+		return
+	}
+	payload := map[string]any{
+		"job_type":    "COMANDA",
+		"claim_token": claimToken,
+		"success":     success,
+	}
+	if ticketID != "" {
+		payload["ticket_id"] = ticketID
+	}
+	bodyBytes, err := json.Marshal(payload)
+	if err != nil {
+		return
+	}
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodPost,
+		cfg.APIURL+"/api/v1/orders/"+url.PathEscape(orderID)+"/print-confirm",
+		strings.NewReader(string(bodyBytes)),
+	)
+	if err != nil {
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+cfg.AccessToken)
+	req.Header.Set("X-Workspace-ID", cfg.WorkspaceID)
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := r.apiClient.Do(req)
+	if err == nil && resp != nil {
+		resp.Body.Close()
 	}
 }
 
